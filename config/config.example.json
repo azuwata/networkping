@@ -1,0 +1,83 @@
+﻿{
+  "SampleSeconds": 10,
+  "ProbeSeconds": 30,
+  "EventSeconds": 2,
+  "TimeoutMs": 3000,
+  "External": true,
+  "HistorySeconds": 300,
+  "BurstSeconds": 60,
+  "FastSeconds": 2,
+  "CooldownSeconds": 300,
+  "RetentionDays": 14,
+  "MaxMB": 2048,
+  "ReserveMB": 512,
+  "RangeSeconds": 600,
+  "Top": 20,
+  "Spike": 1500,
+  "ProcessLimit": 2000,
+  "GrowthSamples": 6,
+  "GrowthStep": 100,
+  "Thresholds": {
+    "TCP_Total": [
+      5000,
+      10000
+    ],
+    "UDP_Total": [
+      5000,
+      10000
+    ],
+    "Usage": [
+      70,
+      90
+    ],
+    "DNSHandles": [
+      5000,
+      10000
+    ],
+    "TCP_CloseWait": [
+      100,
+      500
+    ],
+    "Failures": [
+      3,
+      5
+    ]
+  },
+  "Events": [
+    {
+      "Log": "System",
+      "Provider": "Tcpip",
+      "Id": 4231
+    },
+    {
+      "Log": "System",
+      "Provider": "Tcpip",
+      "Id": 4266
+    },
+    {
+      "Log": "System",
+      "Provider": "Microsoft-Windows-DNS-Client",
+      "Id": 1014
+    },
+    {
+      "Log": "System",
+      "Provider": "Microsoft-Windows-WLAN-AutoConfig",
+      "Id": 4003
+    },
+    {
+      "Log": "Microsoft-Windows-WLAN-AutoConfig/Operational",
+      "Provider": "Microsoft-Windows-WLAN-AutoConfig",
+      "Id": 4003
+    },
+    {
+      "Log": "System",
+      "Provider": "Microsoft-Windows-WLAN-AutoConfig",
+      "Id": 10002
+    },
+    {
+      "Log": "Microsoft-Windows-WLAN-AutoConfig/Operational",
+      "Provider": "Microsoft-Windows-WLAN-AutoConfig",
+      "Id": 10002
+    }
+  ]
+}

@@ -1,0 +1,107 @@
+﻿<!doctype html><html lang="ja"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'unsafe-inline';script-src 'unsafe-inline'">
+<title>ネットワーク観測記録</title><style>
+:root{color-scheme:light dark;--bg:#f1f5f8;--card:white;--ink:#142943;--line:#d5dfe9;--accent:#007568}
+@media(prefers-color-scheme:dark){:root{--bg:#0c1521;--card:#142334;--ink:#e2ecff;--line:#354659;--accent:#50d6c4}}
+*{box-sizing:border-box}body{margin:auto;max-width:1240px;padding:4vw;background:var(--bg);color:var(--ink);font:14px/1.65 system-ui;font-variant-numeric:tabular-nums}
+header{border-top:4px solid var(--accent);padding-top:18px}small{letter-spacing:.15em;color:var(--accent);font-weight:700}h1{font-size:clamp(23px,4vw,36px);margin:6px 0}h2{font-size:16px;margin:0 0 10px}input{padding:8px;border:1px solid var(--line);border-radius:7px;max-width:100%;margin:6px 10px 6px 0}
+section,article{padding:18px;background:var(--card);border:1px solid var(--line);border-radius:12px;margin-top:14px;overflow:auto}#cards,.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,185px),1fr));gap:12px}.grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr))}b{display:block;font-size:23px}canvas{width:100%;height:190px}table{border-collapse:collapse;width:100%;text-align:left;white-space:nowrap}td,th{padding:7px;border-bottom:1px solid var(--line)}.scroll{max-height:360px;overflow:auto}p{margin:6px 0}strong{color:var(--accent)}
+</style><header><small>WINDOWS　/　NETWORK MONITOR</small><h1>ネットワーク観測記録</h1>@@PERIOD@@<p id="span"></p></header>
+<label>開始 <input id="from" type="datetime-local" step="1"></label><label>終了 <input id="to" type="datetime-local" step="1"></label>
+<div id="cards"></div><div class="grid" id="plots"></div>
+<section><h2>障害タイムライン　·　検知前後の TCP 平均</h2>▲ Warning　◆ Critical　比較窓は前後60秒。検知サンプルを除外。<div class="scroll" id="timeline"></div></section>
+<section><h2>通信数ランキング　·　同一プロセスの最大観測件数</h2><input type="search" id="search" placeholder="プロセス名で検索"><div class="scroll" id="ranking"></div></section>
+<section><h2>欠測期間と読み込みエラー</h2><div class="scroll" id="gaps"></div></section>
+<script>
+const chunks=[@@DATA@@], $=id=>document.getElementById(id), data={samples:[],processes:[],checks:[],alerts:[],ports:[],events:[]}
+let broken=0
+function parse(kind,raw){
+ const csv=new TextDecoder().decode(Uint8Array.from(atob(raw),c=>c.charCodeAt(0)))
+ let quoted=false,cell='',row=[],keys
+ for(let i=0;i<=csv.length;i++){
+  let c=csv[i]??'\n'
+  if(c==='"'){if(quoted&&csv[i+1]==='"'){cell+=c;i++}else quoted=!quoted}
+  else if(!quoted&&(c===','||c==='\n')){
+   row.push(cell);cell=''
+   if(c===',')continue
+   if(!keys)keys=row
+   else if(row.length===keys.length){
+    const r=Object.create(null)
+    keys.forEach((k,j)=>r[k]=row[j])
+    r.t=Date.parse(r.Timestamp||r.TimeCreated)
+    if(Number.isFinite(r.t))data[kind].push(r);else broken++
+   }else if(row.length>1||row[0])broken++
+   row=[]
+  }else if(c!=='\r')cell+=c
+ }
+ if(quoted)broken++
+}
+for(const [k,s] of chunks)parse(k,s)
+chunks.length=0
+for(const rows of Object.values(data))rows.sort((a,b)=>a.t-b.t)
+const fmt=t=>new Date(t).toLocaleString('ja-JP',{hour12:false}), number=v=>v!=null&&v!==''&&isFinite(+v),avg=a=>a.length?(a.reduce((x,y)=>x+y,0)/a.length).toFixed(1):'—', peak=a=>a.length?a.reduce((x,y)=>Math.max(x,y)):'—'
+function add(parent,tag,label){let e=document.createElement(tag);e.textContent=label??'';parent.append(e);return e}
+function table(id,headers,rows){
+ $(id).replaceChildren();let el=add($(id),'table')
+ for(let [i,row] of [headers,...rows].entries()){let tr=add(el,'tr');row.forEach(v=>add(tr,i?'td':'th',v))}
+}
+let proc=[]
+function rank(){
+ let map=new Map()
+ for(let r of proc){
+  if(!r.ProcessName.toLowerCase().includes($('search').value.toLowerCase()))continue
+  let key=[r.ProcessName,r.PID,r.ProcessStartTime].join(' / '),n=Number(r.TCP_Total)+Number(r.UDP_Total)
+  if(!map.has(key)||map.get(key)[1]<n)map.set(key,[key,n,r.TCP_Total,r.UDP_Total])
+ }
+ table('ranking',['名前 / PID / 起動','合計','TCP','UDP'],[...map.values()].sort((a,b)=>b[1]-a[1]))
+}
+function draw(){
+ const filter=k=>data[k].filter(r=>(!$('from').value||r.t>=Date.parse($('from').value))&&(!$('to').value||r.t<=Date.parse($('to').value)+999))
+ const s=filter('samples'),e=filter('events'),a=filter('alerts'),p=filter('ports'),c=filter('checks')
+ proc=filter('processes');rank()
+ const first=s[0]?.t,last=s.at(-1)?.t, gaps=[]
+ let seconds=0
+ for(let i=1;i<s.length;i++){let d=(s[i].t-s[i-1].t)/1000;if(d>1.5*s[i].ExpectedSeconds)gaps.push([fmt(s[i-1].t),fmt(s[i].t),d.toFixed(1)]);else seconds+=d}
+ $('span').textContent=s.length?fmt(first)+' 〜 '+fmt(last)+'　監視 '+(seconds/60).toFixed(1)+' 分　'+s.length+' 検体':'対象のサンプルなし'
+ table('gaps',['前回','次回','間隔 (秒)'],gaps);add($('gaps'),'p','不正行 '+broken+' 件')
+ $('cards').replaceChildren();$('plots').replaceChildren()
+ function card(label,n,sub){let el=add($('cards'),'article');add(el,'strong',label);add(el,'b',n);add(el,'div',sub)}
+ for(let [name,k] of [['TCP','TCP_Total'],['UDP','UDP_Total'],['DNS ホスト','DNSHandles']]){
+ let vals=s.filter(r=>number(r[k])).map(r=>+r[k]);card(name+' 最大',peak(vals),'平均 '+avg(vals))}
+ let count=id=>e.filter(r=>+r.EventId===id&&['[非公開]',id===1014?'Microsoft-Windows-DNS-Client':'Tcpip'].includes(r.ProviderName)).length
+ card('ポート枯渇',count(4231)+count(4266),'TCP '+count(4231)+' · UDP '+count(4266))
+ card('疎通失敗',c.filter(r=>r.Success==='False').length,'DNS 1014　'+count(1014)+' 件')
+ function plot(title,series){
+ let box=add($('plots'),'section');add(box,'h2',title)
+ const cv=add(box,'canvas'),w=cv.width=960,h=cv.height=380,ctx=cv.getContext('2d'),colors=['#0ba997','#548bf7','#c37f26','#c75887','#9975db','#768995','#86a233','#ce523c','#2992a6']
+ let max=1
+ for(let [,rows,k] of series)for(let r of rows)if(number(r[k]))max=Math.max(max,+r[k])
+ const x=t=>70+850*(t-first)/Math.max(1,last-first)
+ ctx.font='22px system-ui';ctx.fillStyle=getComputedStyle(box).color
+ for(let i=0;i<=4;i++){let y=320-i*68;ctx.fillText(+(max*i/4).toFixed(1),0,y);ctx.fillRect(70,y,850,.5)}
+ if(s.length){ctx.fillText(fmt(first).split(' ').pop(),70,365);ctx.fillText(fmt(last).split(' ').pop(),790,365)}
+ series.forEach(([name,rows,k],i)=>{
+ ctx.strokeStyle=colors[i%colors.length];ctx.setLineDash([[],[14,5],[4,4],[12,4,3,4]][i%4]);ctx.lineWidth=3;ctx.beginPath();let prev
+ for(let r of rows){if(!number(r[k])){prev=null;continue}
+ let y=320-272*r[k]/max
+ if(!prev||r.t-prev>1.5*r.ExpectedSeconds*1000)ctx.moveTo(x(r.t),y);else ctx.lineTo(x(r.t),y)
+ ctx.lineTo(x(r.t)+1,y);prev=r.t}
+ ctx.stroke();add(box,'span',' ● '+name+'　').style.color=ctx.strokeStyle
+ })
+ for(let r of a){let high=r.Level==='Critical';ctx.fillStyle=high?'#e64b58':'#c68a18';ctx.fillRect(x(r.t),38,2,285);ctx.fillText(high?'◆':'▲',x(r.t)-10,30)}
+ }
+ plot('接続レコードとエンドポイント',[['TCP',s,'TCP_Total'],['UDP',s,'UDP_Total']])
+ plot('推定動的ポート使用率 (%)',['TCP4','UDP4','TCP6','UDP6'].map(k=>[k,p.filter(r=>r.Kind===k),'Usage']))
+ plot('DNS ホストのハンドル数',[['Dnscache 所属プロセス',s,'DNSHandles']])
+ plot('TCP 状態別件数',['Established','TimeWait','CloseWait','FinWait1','FinWait2','Bound','Listen','SynSent','SynReceived'].map(k=>[k,s,'TCP_'+k]))
+ plot('往復時間 (ms)',[...new Set(c.filter(r=>['Gateway','ICMP'].includes(r.CheckType)).map(r=>r.Target))].map(k=>[k,c.filter(r=>r.Target===k&&r.Success==='True'),'LatencyMs']))
+ const mean=(t,sign)=>{
+  let lo=0,hi=s.length,values=[]
+  while(lo<hi){let mid=(lo+hi)>>1;if(s[mid].t<t-60000)lo=mid+1;else hi=mid}
+  for(let i=lo;i<s.length&&s[i].t<=t+60000;i++)if((s[i].t-t)*sign>0&&number(s[i].TCP_Total))values.push(+s[i].TCP_Total)
+  return avg(values)
+ }
+ table('timeline',['発生','検知','重要度','検知理由','前','後'],a.map(r=>[r.Occurred?fmt(Date.parse(r.Occurred)):'—',fmt(r.t),(r.Level==='Critical'?'◆ ':'▲ ')+r.Level,r.Reason,mean(r.t,-1),mean(r.t,1)]))
+}
+$('from').onchange=$('to').onchange=draw;$('search').oninput=rank;draw()
+</script></html>
